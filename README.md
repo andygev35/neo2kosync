@@ -13,6 +13,12 @@ Pushes NeoReader (Boox) reading progress to a KOSync server.
   (`/body/DocFragment[N]/body`) and a page number for other formats.
 - First run records a baseline only; it never uploads your whole library.
 
+## Live push (accessibility service)
+Boox turns Wi-Fi off the instant the screen sleeps, so a push at screen-off cannot reach the
+server. The page watcher reads NeoReader's footer ("26/629") and pushes ~6 s after you stop
+turning pages, while Wi-Fi is still up. Enable it under Settings > Accessibility > Neo2KOSync
+page watcher. The screen-off / reconnect push stays as a fallback.
+
 ## Build
 Push to GitHub; the `build` workflow uploads `neo2kosync-debug-apk`. Sideload it:
 `adb install -r app-debug.apk`

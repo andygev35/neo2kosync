@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="a11y_description">Reads the page number shown in NeoReader so reading progress can be synced to your KOSync server while the screen is still on. Only NeoReader is watched.</string>
+</resources>

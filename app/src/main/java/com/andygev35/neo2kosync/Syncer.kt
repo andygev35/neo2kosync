@@ -93,6 +93,66 @@ class Syncer(private val ctx: Context) {
         return Math.max(1, Math.round(fraction * total).toInt()).toString()
     }
 
+    private fun lastFrac(path: String): Double? {
+        val j = JSONObject(prefs.getString("lastfrac", "{}") ?: "{}")
+        return if (j.has(path)) j.optDouble(path) else null
+    }
+
+    private fun setLastFrac(path: String, frac: Double) {
+        val j = JSONObject(prefs.getString("lastfrac", "{}") ?: "{}")
+        j.put(path, frac)
+        prefs.edit().putString("lastfrac", j.toString()).apply()
+    }
+
+    /** Path of the book NeoReader opened most recently (it bumps lastAccess on open). */
+    fun latestOpenedPath(): String? {
+        val c = try {
+            ctx.contentResolver.query(URI, arrayOf("nativeAbsolutePath", "lastAccess"), null, null, null)
+        } catch (e: Exception) {
+            null
+        } ?: return null
+        var best: String? = null
+        var bestT = Long.MIN_VALUE
+        c.use {
+            while (it.moveToNext()) {
+                val p = it.getString(0) ?: continue
+                val t = it.getLong(1)
+                if (t > bestT) { bestT = t; best = p }
+            }
+        }
+        return best
+    }
+
+    /** Push a position read live from the reader UI, while the screen (and Wi-Fi) are still on. */
+    @Synchronized
+    fun pushLive(path: String, frac: Double) {
+        val server = prefs.getString("server", "") ?: ""
+        val user = prefs.getString("user", "") ?: ""
+        val key = prefs.getString("key", "") ?: ""
+        if (server.isBlank() || user.isBlank() || key.isBlank()) return
+        val last = lastFrac(path)
+        if (last != null && Math.abs(last - frac) < 0.002) return
+        val file = File(path)
+        if (!file.isFile) return
+        val label = file.nameWithoutExtension.take(40) + " " + Math.round(frac * 100) + "%"
+        try {
+            val doc = if (prefs.getBoolean("filename_hash", false)) Hashing.md5Hex(file.name)
+            else Hashing.partialMd5(file)
+            val code = KoSyncClient(server, user, key)
+                .put(doc, progressString(file, frac, path), frac, Build.MODEL, deviceId())
+            if (code == 200) {
+                setLastFrac(path, frac)
+                setStatus(ctx, "Live push: $label")
+            } else {
+                setStatus(ctx, "Live push failed (HTTP $code): $label")
+            }
+        } catch (e: java.io.IOException) {
+            setStatus(ctx, "Live push offline (${e.javaClass.simpleName}): $label")
+        } catch (e: Exception) {
+            setStatus(ctx, "Live push error (${e.javaClass.simpleName}): $label")
+        }
+    }
+
     @Synchronized
     fun run() {
         val server = prefs.getString("server", "") ?: ""
@@ -119,6 +179,8 @@ class Syncer(private val ctx: Context) {
             if (firstRun) { pushed.put(r.path, r.progress); continue }
             if (pushed.optString(r.path, "") == r.progress) continue
             val frac = r.fraction ?: continue
+            val seen = lastFrac(r.path)
+            if (seen != null && Math.abs(seen - frac) < 0.01) { pushed.put(r.path, r.progress); continue }
             val file = File(r.path)
             if (!file.isFile) continue
             val (doc, prog) = try {
@@ -133,7 +195,7 @@ class Syncer(private val ctx: Context) {
             try {
                 val code = client.put(doc, prog, frac, Build.MODEL, deviceId())
                 if (code == 200) {
-                    pushed.put(r.path, r.progress); ok++
+                    pushed.put(r.path, r.progress); setLastFrac(r.path, frac); ok++
                 } else {
                     failed++; lastErr = "HTTP $code"
                 }

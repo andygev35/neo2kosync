@@ -57,9 +57,10 @@ class MainActivity : Activity() {
         val test = Button(this).apply { text = "Test login" }
         val files = Button(this).apply { text = "Grant all-files access" }
         val syncNow = Button(this).apply { text = "Sync now" }
+        val watcher = Button(this).apply { text = "Enable page watcher (accessibility)" }
         status = TextView(this).apply { setPadding(0, pad, 0, 0) }
 
-        for (v in listOf(server, user, pass, filenameHash, save, test, files, syncNow, status)) col.addView(v)
+        for (v in listOf(server, user, pass, filenameHash, save, test, files, watcher, syncNow, status)) col.addView(v)
         setContentView(ScrollView(this).apply { addView(col) })
 
         save.setOnClickListener {
@@ -100,6 +101,9 @@ class MainActivity : Activity() {
                 )
             }
         }
+        watcher.setOnClickListener {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
         syncNow.setOnClickListener {
             status.text = "Syncing..."
             thread {
@@ -118,6 +122,10 @@ class MainActivity : Activity() {
 
     private fun refresh() {
         val s = Syncer.sp(this).getString("status", "No sync yet")
-        status.text = "All-files access: ${if (hasAllFiles()) "granted" else "NOT granted"}\n$s"
+        val enabled = Settings.Secure.getString(
+            contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        )?.contains(packageName) == true
+        status.text = "All-files access: ${if (hasAllFiles()) "granted" else "NOT granted"}\n" +
+            "Page watcher: ${if (enabled) "on" else "OFF (live push disabled)"}\n$s"
     }
 }
