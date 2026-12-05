@@ -9,7 +9,7 @@
 
     <!-- Android 11+ package visibility: lets us query the Onyx library provider. -->
     <queries>
-        <provider android:authority="com.onyx.content.database.ContentProvider" />
+        <provider android:authorities="com.onyx.content.database.ContentProvider" />
     </queries>
 
     <application
