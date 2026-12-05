@@ -126,6 +126,31 @@ class Syncer(private val ctx: Context) {
         return best
     }
 
+    class Remote(val pct: Double, val device: String)
+
+    fun autoPull(): Boolean = prefs.getBoolean("pull_auto", false)
+
+    /** Server position for this book if another device is at least [minAhead] beyond [localFrac]. */
+    fun remoteAhead(path: String, localFrac: Double, minAhead: Double = 0.02): Remote? {
+        val server = prefs.getString("server", "") ?: ""
+        val user = prefs.getString("user", "") ?: ""
+        val key = prefs.getString("key", "") ?: ""
+        if (server.isBlank() || user.isBlank() || key.isBlank()) return null
+        val file = File(path)
+        if (!file.isFile) return null
+        return try {
+            val doc = if (prefs.getBoolean("filename_hash", false)) Hashing.md5Hex(file.name)
+            else Hashing.partialMd5(file)
+            val j = KoSyncClient(server, user, key).get(doc) ?: return null
+            if (j.optString("device_id") == deviceId()) return null
+            val pct = j.optDouble("percentage", -1.0)
+            if (pct < 0 || pct - localFrac < minAhead) return null
+            Remote(pct, j.optString("device", "Another device"))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** Push a position read live from the reader UI, while the screen (and Wi-Fi) are still on. */
     @Synchronized
     fun pushLive(path: String, frac: Double, chapter: Triple<String, Int, Int>? = null) {

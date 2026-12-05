@@ -21,6 +21,7 @@ class MainActivity : Activity() {
     private lateinit var user: EditText
     private lateinit var pass: EditText
     private lateinit var filenameHash: CheckBox
+    private lateinit var autoPull: CheckBox
     private lateinit var status: TextView
 
     private fun hasAllFiles(): Boolean =
@@ -53,6 +54,10 @@ class MainActivity : Activity() {
             text = "Match documents by filename instead of KOReader's binary hash"
             isChecked = p.getBoolean("filename_hash", false)
         }
+        autoPull = CheckBox(this).apply {
+            text = "When a book opens and another device is ahead, jump automatically (otherwise ask)"
+            isChecked = p.getBoolean("pull_auto", false)
+        }
         val save = Button(this).apply { text = "Save and start" }
         val test = Button(this).apply { text = "Test login" }
         val files = Button(this).apply { text = "Grant all-files access" }
@@ -60,7 +65,7 @@ class MainActivity : Activity() {
         val watcher = Button(this).apply { text = "Enable page watcher (accessibility)" }
         status = TextView(this).apply { setPadding(0, pad, 0, 0) }
 
-        for (v in listOf(server, user, pass, filenameHash, save, test, files, watcher, syncNow, status)) col.addView(v)
+        for (v in listOf(server, user, pass, filenameHash, autoPull, save, test, files, watcher, syncNow, status)) col.addView(v)
         setContentView(ScrollView(this).apply { addView(col) })
 
         save.setOnClickListener {
@@ -68,6 +73,7 @@ class MainActivity : Activity() {
                 .putString("server", server.text.toString().trim())
                 .putString("user", user.text.toString().trim())
                 .putBoolean("filename_hash", filenameHash.isChecked)
+                .putBoolean("pull_auto", autoPull.isChecked)
                 .putBoolean("enabled", true)
             if (pass.text.isNotEmpty()) e.putString("key", Hashing.md5Hex(pass.text.toString()))
             e.apply()
