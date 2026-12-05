@@ -65,7 +65,7 @@ class ReaderWatcherService : AccessibilityService() {
         exec.execute {
             val syncer = Syncer(this@ReaderWatcherService)
             val r = syncer.remoteAhead(book, pg.toDouble() / t) ?: return@execute
-            val target = Math.round(r.pct * t).toInt().coerceIn(1, t)
+            val target = Math.floor(r.pct * t).toInt().coerceIn(1, t)
             if (target <= pg) return@execute
             handler.post { if (syncer.autoPull()) startJump(target) else showPopup(r, target, pg, t) }
         }
