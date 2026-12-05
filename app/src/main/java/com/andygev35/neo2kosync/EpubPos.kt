@@ -25,7 +25,12 @@ object EpubPos {
         var textEnd = 0
     }
 
-    private class Spine(val stamp: String, val docs: List<String>, val lengths: IntArray)
+    private class Spine(
+        val stamp: String,
+        val docs: List<String>,
+        val lengths: IntArray,
+        val toc: List<Pair<String, Int>> // normalized title -> spine index
+    )
 
     private val VOID = setOf(
         "br", "hr", "img", "input", "meta", "link", "col", "area", "base", "wbr",
@@ -141,7 +146,92 @@ object EpubPos {
             val text = try { readEntry(zip, docs[i]) } catch (e: Exception) { null }
             lengths[i] = if (text == null) 0 else (parseBody(text)?.second ?: 0)
         }
-        return Spine(stamp, docs, lengths)
+        return Spine(stamp, docs, lengths, loadToc(zip, opf, base, docs))
+    }
+
+    private fun norm(t: String): String =
+        WS.replace(ENTITY.replace(Regex("<[^>]*>").replace(t, ""), " "), " ").trim().lowercase()
+
+    /** Table of contents (EPUB3 nav or EPUB2 ncx) as normalized title -> spine index. */
+    private fun loadToc(zip: ZipFile, opf: Document, base: String, docs: List<String>): List<Pair<String, Int>> {
+        val out = ArrayList<Pair<String, Int>>()
+        try {
+            var tocPath: String? = null
+            var isNav = false
+            val items = opf.getElementsByTagName("item")
+            for (i in 0 until items.length) {
+                val a = items.item(i).attributes
+                val props = a.getNamedItem("properties")?.nodeValue ?: ""
+                val type = a.getNamedItem("media-type")?.nodeValue ?: ""
+                val href = a.getNamedItem("href").nodeValue
+                if (props.split(' ').contains("nav")) { tocPath = href; isNav = true; break }
+                if (type == "application/x-dtbncx+xml") tocPath = href
+            }
+            val rel = tocPath ?: return out
+            val full = if (base.isEmpty()) Uri.decode(rel) else base + "/" + Uri.decode(rel)
+            val tocFull = URI(null, null, full, null).normalize().path
+            val dir = tocFull.substringBeforeLast('/', "")
+            val text = readEntry(zip, tocFull) ?: return out
+            val pairs = ArrayList<Pair<String, String>>() // title, href
+            if (isNav) {
+                for (m in Regex("<a\\b[^>]*href=\"([^\"]+)\"[^>]*>(.*?)</a>", RegexOption.DOT_MATCHES_ALL).findAll(text))
+                    pairs.add(Pair(m.groupValues[2], m.groupValues[1]))
+            } else {
+                for (m in Regex("<navLabel>\\s*<text>(.*?)</text>.*?<content[^>]*src=\"([^\"]+)\"", RegexOption.DOT_MATCHES_ALL).findAll(text))
+                    pairs.add(Pair(m.groupValues[1], m.groupValues[2]))
+            }
+            for ((title, href) in pairs) {
+                val file = Uri.decode(href.substringBefore('#'))
+                val j = if (dir.isEmpty()) file else "$dir/$file"
+                val path = URI(null, null, j, null).normalize().path
+                val idx = docs.indexOf(path)
+                if (idx >= 0) out.add(Pair(norm(title), idx))
+            }
+        } catch (e: Exception) {
+        }
+        return out
+    }
+
+    /**
+     * Position from NeoReader's own footer: chapter title plus "page i of n" inside the chapter.
+     * The chapter is the run of spine documents from its TOC entry to the next one, so the
+     * result does not depend on how NeoReader and KOReader paginate or weight text.
+     */
+    @Synchronized
+    fun xpointerInChapter(file: File, title: String, i: Int, n: Int): String? {
+        if (n <= 0 || i < 1 || i > n) return null
+        return try {
+            ZipFile(file).use { zip ->
+                val stamp = "${file.length()}:${file.lastModified()}"
+                val sp = cache[file.path]?.takeIf { it.stamp == stamp }
+                    ?: loadSpine(zip, stamp).also { cache[file.path] = it }
+                val t = norm(title)
+                val k = sp.toc.indexOfFirst { it.first == t }
+                if (k < 0) return@use null
+                val first = sp.toc[k].second
+                var last = sp.docs.size - 1
+                for (j in k + 1 until sp.toc.size) {
+                    if (sp.toc[j].second > first) { last = sp.toc[j].second - 1; break }
+                }
+                var chapterLen = 0
+                for (d in first..last) chapterLen += sp.lengths[d]
+                if (chapterLen <= 0) return@use null
+                var target = ((i - 1).toDouble() / n) * chapterLen
+                for (d in first..last) {
+                    val l = sp.lengths[d]
+                    if (l > 0 && target < l) {
+                        val head = "/body/DocFragment[${d + 1}]/body"
+                        val text = readEntry(zip, sp.docs[d]) ?: return@use head
+                        val root = parseBody(text)?.first ?: return@use head
+                        return@use head + pathTail(blockAt(root, target.toInt()))
+                    }
+                    target -= l
+                }
+                null
+            }
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /** Deepest block element containing text offset [off]. */

@@ -84,8 +84,11 @@ class Syncer(private val ctx: Context) {
         return id
     }
 
-    private fun progressString(file: File, fraction: Double, path: String): String {
+    private fun progressString(
+        file: File, fraction: Double, path: String, chapter: Triple<String, Int, Int>? = null
+    ): String {
         if (file.name.endsWith(".epub", ignoreCase = true)) {
+            if (chapter != null) EpubPos.xpointerInChapter(file, chapter.first, chapter.second, chapter.third)?.let { return it }
             EpubPos.xpointerAt(file, fraction)?.let { return it }
         }
         // PDFs etc.: KOReader expects a page number.
@@ -125,7 +128,7 @@ class Syncer(private val ctx: Context) {
 
     /** Push a position read live from the reader UI, while the screen (and Wi-Fi) are still on. */
     @Synchronized
-    fun pushLive(path: String, frac: Double) {
+    fun pushLive(path: String, frac: Double, chapter: Triple<String, Int, Int>? = null) {
         val server = prefs.getString("server", "") ?: ""
         val user = prefs.getString("user", "") ?: ""
         val key = prefs.getString("key", "") ?: ""
@@ -139,7 +142,7 @@ class Syncer(private val ctx: Context) {
             val doc = if (prefs.getBoolean("filename_hash", false)) Hashing.md5Hex(file.name)
             else Hashing.partialMd5(file)
             val code = KoSyncClient(server, user, key)
-                .put(doc, progressString(file, frac, path), frac, Build.MODEL, deviceId())
+                .put(doc, progressString(file, frac, path, chapter), frac, Build.MODEL, deviceId())
             if (code == 200) {
                 setLastFrac(path, frac)
                 setStatus(ctx, "Live push: $label")

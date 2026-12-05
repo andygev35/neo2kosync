@@ -21,6 +21,7 @@ class ReaderWatcherService : AccessibilityService() {
     private var basePage = -1 // first page seen after the book opened; no push until it changes
     private var page = -1
     private var total = -1
+    private var chapter: Triple<String, Int, Int>? = null
 
     private val resolve = Runnable {
         exec.execute { path = Syncer(this@ReaderWatcherService).latestOpenedPath() }
@@ -29,13 +30,14 @@ class ReaderWatcherService : AccessibilityService() {
     private val push = Runnable {
         val pg = page
         val t = total
+        val ch = chapter
         if (pg < 0 || t <= 0 || pg == basePage) return@Runnable
         val known = path
         exec.execute {
             val syncer = Syncer(this@ReaderWatcherService)
             val book = known ?: syncer.latestOpenedPath() ?: return@execute
             path = book
-            syncer.pushLive(book, pg.toDouble() / t.toDouble())
+            syncer.pushLive(book, pg.toDouble() / t.toDouble(), ch)
         }
     }
 
@@ -63,6 +65,14 @@ class ReaderWatcherService : AccessibilityService() {
         if (t <= 0) return
 
         total = t
+        chapter = root.findAccessibilityNodeInfosByViewId("com.onyx.kreader:id/tvChapter")
+            .firstOrNull()?.text?.toString()?.let {
+                Regex("^(.*?)\\s*\\((\\d+)\\s*/\\s*(\\d+)\\)\\s*$").find(it.trim())?.let { c ->
+                    val i = c.groupValues[2].toIntOrNull()
+                    val n = c.groupValues[3].toIntOrNull()
+                    if (i != null && n != null) Triple(c.groupValues[1], i, n) else null
+                }
+            }
         if (basePage < 0) {
             basePage = pg
             page = pg
