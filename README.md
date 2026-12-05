@@ -9,8 +9,9 @@ Pushes NeoReader (Boox) reading progress to a KOSync server.
 - NeoReader only writes progress when the book pauses (screen lock, leaving the book), so the
   service syncs a few seconds after screen off / unlock, plus on provider change notifications.
 - Document id: KOReader's partial MD5 of the file (or md5 of the filename, optional).
-- Percentage is exact. The `progress` string is a chapter-level xpointer for EPUBs
-  (`/body/DocFragment[N]/body`) and a page number for other formats.
+- Percentage is exact. The `progress` string is a paragraph-level xpointer for EPUBs
+  (e.g. `/body/DocFragment[14]/body/div[3]/p[25].0`, chapters weighted by text length;
+  see `tools/xpointer_ref.py`) and a page number for other formats.
 - First run records a baseline only; it never uploads your whole library.
 
 ## Live push (accessibility service)
@@ -36,4 +37,4 @@ on your server for the same file.
 
 ## Not done yet
 - Pull (server -> NeoReader): NeoReader's real position is not in the library row.
-- Exact position in KOReader: only chapter-level for EPUBs.
+- Exact position in KOReader: paragraph-level at best, since NeoReader and KOReader paginate differently.
