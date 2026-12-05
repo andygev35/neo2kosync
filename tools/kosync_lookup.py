@@ -44,7 +44,10 @@ def lookup(server, user, key, doc):
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
             return json.loads(r.read().decode("utf-8"))
-    except urllib.error.HTTPError:
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            sys.exit(f"Server rejected the login (HTTP {e.code}). Check the user/password, "
+                     "or whether this port is the right server (KOSync vs the CWA bridge).")
         return None
 
 
