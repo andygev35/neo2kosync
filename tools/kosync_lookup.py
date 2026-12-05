@@ -58,12 +58,18 @@ def main():
     key = hashlib.md5(getpass.getpass("Password: ").encode("utf-8")).hexdigest()
 
     files = []
-    for p in a.paths:
+    for raw in a.paths:
+        p = raw.strip()
         if os.path.isdir(p):
             for root, _, names in os.walk(p):
                 files += [os.path.join(root, n) for n in names if n.lower().endswith(".epub")]
-        elif p.lower().endswith(".epub"):
+        elif os.path.isfile(p) and p.lower().endswith(".epub"):
             files.append(p)
+        else:
+            print(f"! not a folder or .epub file: {raw!r}", file=sys.stderr)
+    if not files:
+        print("No .epub files found; check the path.", file=sys.stderr)
+        sys.exit(1)
 
     hits = 0
     for f in sorted(files):
