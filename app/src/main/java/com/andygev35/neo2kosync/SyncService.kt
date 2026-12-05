@@ -9,9 +9,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.database.ContentObserver
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import java.util.concurrent.Executors
 
 /**
@@ -24,11 +27,17 @@ class SyncService : Service() {
     private val exec = Executors.newSingleThreadExecutor()
 
     private val trigger = Runnable {
+        // Keep the CPU awake long enough to finish the request after the screen turns off.
+        val wl = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "neo2kosync:sync")
+        wl.acquire(30_000L)
         exec.execute {
             try {
                 Syncer(this@SyncService).run()
             } catch (e: Exception) {
                 Syncer.setStatus(this@SyncService, "Error: ${e.javaClass.simpleName} ${e.message ?: ""}")
+            } finally {
+                if (wl.isHeld) wl.release()
             }
         }
     }
@@ -40,7 +49,14 @@ class SyncService : Service() {
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            schedule(if (intent.action == Intent.ACTION_SCREEN_OFF) 3000L else 5000L)
+            schedule(if (intent.action == Intent.ACTION_SCREEN_OFF) 1500L else 5000L)
+        }
+    }
+
+    // Wi-Fi is typically off while the screen sleeps; retry as soon as a network comes back.
+    private val netCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            schedule(2000L)
         }
     }
 
@@ -73,6 +89,12 @@ class SyncService : Service() {
         } catch (e: Exception) {
             // Provider may not notify; the screen triggers still work.
         }
+        try {
+            getSystemService(ConnectivityManager::class.java)
+                .registerDefaultNetworkCallback(netCallback)
+        } catch (e: Exception) {
+            // Screen triggers still work.
+        }
         schedule(2000L)
     }
 
@@ -85,6 +107,7 @@ class SyncService : Service() {
         handler.removeCallbacks(trigger)
         try { unregisterReceiver(receiver) } catch (e: Exception) {}
         try { contentResolver.unregisterContentObserver(observer) } catch (e: Exception) {}
+        try { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(netCallback) } catch (e: Exception) {}
         exec.shutdown()
         super.onDestroy()
     }

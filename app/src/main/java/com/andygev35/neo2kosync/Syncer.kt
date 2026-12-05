@@ -113,6 +113,7 @@ class Syncer(private val ctx: Context) {
         var ok = 0
         var failed = 0
         var lastErr = ""
+        var offline = false
 
         for (r in rows) {
             if (firstRun) { pushed.put(r.path, r.progress); continue }
@@ -120,16 +121,27 @@ class Syncer(private val ctx: Context) {
             val frac = r.fraction ?: continue
             val file = File(r.path)
             if (!file.isFile) continue
-            try {
-                val doc = if (filenameHash) Hashing.md5Hex(file.name) else Hashing.partialMd5(file)
-                val code = client.put(
-                    doc, progressString(file, frac, r.path), frac, Build.MODEL, deviceId()
+            val (doc, prog) = try {
+                Pair(
+                    if (filenameHash) Hashing.md5Hex(file.name) else Hashing.partialMd5(file),
+                    progressString(file, frac, r.path)
                 )
+            } catch (e: Exception) {
+                failed++; lastErr = "read " + e.javaClass.simpleName + ": " + (e.message ?: "")
+                continue
+            }
+            try {
+                val code = client.put(doc, prog, frac, Build.MODEL, deviceId())
                 if (code == 200) {
                     pushed.put(r.path, r.progress); ok++
                 } else {
                     failed++; lastErr = "HTTP $code"
                 }
+            } catch (e: java.io.IOException) {
+                // No route / DNS failure (Wi-Fi is usually off right after screen-off).
+                // Leave the change unpushed; the network callback retries when Wi-Fi returns.
+                offline = true; lastErr = e.javaClass.simpleName
+                break
             } catch (e: Exception) {
                 failed++; lastErr = e.javaClass.simpleName + ": " + (e.message ?: "")
             }
@@ -139,6 +151,7 @@ class Syncer(private val ctx: Context) {
         setStatus(
             ctx,
             when {
+                offline -> "Offline; will retry when the network returns ($lastErr)"
                 firstRun -> "Baseline saved for ${rows.size} books; changes will sync from now on"
                 failed > 0 -> "Pushed $ok, failed $failed ($lastErr)"
                 ok > 0 -> "Pushed $ok book(s)"
