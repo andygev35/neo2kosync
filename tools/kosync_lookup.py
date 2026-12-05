@@ -55,8 +55,6 @@ def main():
     ap.add_argument("paths", nargs="+")
     a = ap.parse_args()
 
-    key = hashlib.md5(getpass.getpass("Password: ").encode("utf-8")).hexdigest()
-
     files = []
     for raw in a.paths:
         p = raw.strip()
@@ -70,6 +68,8 @@ def main():
     if not files:
         print("No .epub files found; check the path.", file=sys.stderr)
         sys.exit(1)
+
+    key = hashlib.md5(getpass.getpass("Password: ").encode("utf-8")).hexdigest()
 
     hits = 0
     for f in sorted(files):
